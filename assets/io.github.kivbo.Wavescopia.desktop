@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Wavescopia
+Comment=Local music player
+Exec=wavescopia
+Icon=audio-x-generic
+Categories=GNOME;GTK;AudioVideo;Audio;Player;

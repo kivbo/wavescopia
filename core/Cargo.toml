@@ -1,0 +1,10 @@
+[package]
+name = "wavescopia-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+gstreamer = "0.25"
+lofty = "0.26"
+rusqlite = { version = "0.44", features = ["bundled"] }
