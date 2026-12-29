@@ -1,4 +1,4 @@
-//! Fondo de la ventana: la carátula reducida a 32×32, desenfocada y estirada.
+//! Fondo de la ventana: la carátula reducida a 32×32, desenfocada y extendida.
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::Cell;
@@ -22,7 +22,7 @@ pub(crate) fn set_blur(radius: usize) {
 /// Reduce por promedio y suaviza con dos pasadas de caja. Trabaja sobre BGRA.
 fn blur(data: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
     let mut small = vec![0u8; SIDE * SIDE * 4];
-    for (i, pixel) in small.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in small.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % SIDE, i / SIDE);
         let xs = x * w / SIDE..((x + 1) * w / SIDE).max(x * w / SIDE + 1);
         let ys = y * h / SIDE..((y + 1) * h / SIDE).max(y * h / SIDE + 1);
@@ -61,7 +61,7 @@ fn blur(data: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
         }
     }
     // Promediar apaga los colores; se les devuelve viveza.
-    for pixel in small.chunks_exact_mut(4) {
+    for pixel in small.as_chunks_mut::<4>().0.iter_mut() {
         let gray = (pixel[0] as i32 + pixel[1] as i32 + pixel[2] as i32) / 3;
         for c in &mut pixel[..3] {
             *c = (gray + (*c as i32 - gray) * 3 / 2).clamp(0, 255) as u8;
