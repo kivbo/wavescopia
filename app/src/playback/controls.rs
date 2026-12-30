@@ -438,7 +438,6 @@ fn wave_area(scale: &gtk::Scale, motion: Rc<Cell<Motion>>, wave: Wave) -> gtk::D
         let gap = wave.gap;
         let edge_slope = 22.5_f64.to_radians().tan();
         let start_fade = top / edge_slope;
-        let end_fade = start_fade;
         let foreground_top = (top - 5.0).max(0.0);
         let foreground_fade = foreground_top.max(0.5) / edge_slope;
         let faint_length = gap * 3.4;
@@ -452,32 +451,28 @@ fn wave_area(scale: &gtk::Scale, motion: Rc<Cell<Motion>>, wave: Wave) -> gtk::D
             let angle = (x / foreground_length) * std::f64::consts::TAU - m.phase;
             0.6 + 0.32 * angle.sin() + 0.08 * (angle * 1.3 + m.phase).sin()
         };
-        cr.move_to(PAD, y);
-        let mut x = PAD;
-        while x <= wave_end {
-            let edge = ((x - PAD) / start_fade)
-                .min((wave_end - x) / end_fade)
+        // Entrada y salida curvas, sin esquinas, aunque la onda sea corta.
+        let fade = |x: f64, length: f64| {
+            let length = length.min((wave_end - PAD) / 2.0);
+            let e = ((x - PAD) / length)
+                .min((wave_end - x) / length)
                 .clamp(0.0, 1.0);
-            cr.line_to(x, y - top * faint_level_at(x) * edge);
-            x += 4.0;
-        }
-        cr.line_to(wave_end, y);
-        cr.close_path();
-        paint(0.35);
-        let _ = cr.fill();
-        cr.move_to(PAD, y);
-        let mut x = PAD;
-        while x <= wave_end {
-            let edge = ((x - PAD) / foreground_fade)
-                .min((wave_end - x) / foreground_fade)
-                .clamp(0.0, 1.0);
-            cr.line_to(x, y - foreground_top * foreground_level_at(x) * edge);
-            x += 4.0;
-        }
-        cr.line_to(wave_end, y);
-        cr.close_path();
-        paint(1.0);
-        let _ = cr.fill();
+            e * e * (3.0 - 2.0 * e)
+        };
+        let layer = |height: f64, length: f64, level: &dyn Fn(f64) -> f64, alpha: f64| {
+            cr.move_to(PAD, y);
+            let mut x = PAD;
+            // El último punto cae justo en el final, sin escalón.
+            while x < wave_end {
+                x = (x + 3.0).min(wave_end);
+                cr.line_to(x, y - height * level(x) * fade(x, length));
+            }
+            cr.close_path();
+            paint(alpha);
+            let _ = cr.fill();
+        };
+        layer(top, start_fade, &faint_level_at, 0.35);
+        layer(foreground_top, foreground_fade, &foreground_level_at, 1.0);
     });
     area
 }
