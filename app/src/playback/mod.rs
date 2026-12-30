@@ -302,7 +302,7 @@ impl Controller {
             }
         }
         for d in self.displays.borrow().iter() {
-            d.wave(playing, &self.bands.borrow());
+            d.wave(playing);
         }
     }
 

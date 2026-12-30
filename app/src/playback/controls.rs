@@ -91,7 +91,7 @@ impl Display {
     }
 
     /// Un paso de la animación: la onda crece al sonar y se aplana despacio al pausar.
-    pub fn wave(&self, playing: bool, bands: &[f32]) {
+    pub fn wave(&self, playing: bool) {
         let mut m = self.motion.get();
         let target = if playing && self.area.settings().is_gtk_enable_animations() {
             1.0
@@ -104,18 +104,6 @@ impl Display {
         m.amplitude += (target - m.amplitude) * 0.1;
         if m.amplitude < 0.01 {
             m.amplitude = 0.0;
-        }
-        // Los graves y medios se reparten por toda la barra, y cada hueso se compara
-        // con lo más fuerte que le llegó hace poco: así se mueven todos.
-        for i in 0..BONES {
-            let raw = bands.get((i * 5) % 14).copied().unwrap_or(0.0);
-            m.peak[i] = raw.max(m.peak[i] * 0.985).max(0.2);
-            let level = raw / m.peak[i];
-            let want = ((level - 0.45) / 0.55).max(0.0);
-            // Resorte: el hilo sube con ganas y suelta despacio.
-            let pull = if want > m.height[i] { 0.18 } else { 0.11 };
-            m.speed[i] = (m.speed[i] + (want - m.height[i]) * pull) * 0.62;
-            m.height[i] = (m.height[i] + m.speed[i]).clamp(0.0, 1.0);
         }
         m.phase = (m.phase + 0.105) % (std::f64::consts::TAU * 10.0);
         self.motion.set(m);
@@ -346,30 +334,23 @@ pub(crate) fn round(image: &gtk::Image) {
 #[derive(Clone, Copy)]
 struct Wave {
     height: i32,
-    /// Distancia entre huesos.
+    /// Distancia entre crestas.
     gap: f64,
 }
 
 /// Panel: barra corta. Franja inferior: barra ancha, con crestas más largas.
 const PANEL_WAVE: Wave = Wave {
     height: 52,
-    gap: 36.0,
+    gap: 48.0,
 };
 const BAR_WAVE: Wave = Wave {
     height: 46,
-    gap: 52.0,
+    gap: 68.0,
 };
-
-/// Arcos disponibles; cada uno cuelga de su propio hilo.
-const BONES: usize = 32;
 
 #[derive(Clone, Copy, Default)]
 struct Motion {
     amplitude: f64,
-    height: [f32; BONES],
-    speed: [f32; BONES],
-    peak: [f32; BONES],
-    /// Solo lo usa el estilo Squiggly.
     phase: f64,
 }
 
@@ -446,56 +427,57 @@ fn wave_area(scale: &gtk::Scale, motion: Rc<Cell<Motion>>, wave: Wave) -> gtk::D
             _ => flat(11.0),
         }
         let m = motion.get();
-        // Conforme avanza la canción, los arcos crecen un poco.
+        // Conforme avanza la canción, la onda crece un poco.
         let grow = fraction.clamp(0.0, 1.0);
-        let top = (y - 2.0) * m.amplitude * (0.55 + 0.35 * grow);
-        if top < 0.5 || end - PAD < 8.0 {
+        let top = (y - 3.0) * m.amplitude * (0.40 + 0.28 * grow);
+        let wave_end = end;
+        if top < 0.5 || wave_end - PAD < 8.0 {
             return;
         }
-        // Huesos a distancia fija; el arco siempre tiene el mismo radio, así no hay picos.
+        // Las capas se mueven con ritmos distintos; la opaca queda unos píxeles más baja.
         let gap = wave.gap;
-        let half = gap * (0.8 + 0.35 * grow);
-        // Detrás, una onda ancha que se desliza; delante, los arcos.
-        let length = gap * 5.0;
+        let edge_slope = 22.5_f64.to_radians().tan();
+        let start_fade = top / edge_slope;
+        let end_fade = start_fade;
+        let foreground_top = (top - 5.0).max(0.0);
+        let foreground_fade = foreground_top.max(0.5) / edge_slope;
+        let faint_length = gap * 3.4;
+        let faint_phase = m.phase * 0.72 + 0.7;
+        let faint_level_at = |x: f64| {
+            let angle = (x / faint_length) * std::f64::consts::TAU - faint_phase;
+            0.6 + 0.32 * angle.sin() + 0.08 * (angle * 1.3 + faint_phase).sin()
+        };
+        let foreground_length = gap * 2.5;
+        let foreground_level_at = |x: f64| {
+            let angle = (x / foreground_length) * std::f64::consts::TAU - m.phase;
+            0.6 + 0.32 * angle.sin() + 0.08 * (angle * 1.3 + m.phase).sin()
+        };
         cr.move_to(PAD, y);
         let mut x = PAD;
-        while x <= end {
-            let angle = (x / length) * std::f64::consts::TAU - m.phase;
-            let level = 0.6 + 0.32 * angle.sin() + 0.08 * (angle * 1.3 + m.phase).sin();
-            let edge = ((x - PAD) / 40.0).min((end - x) / 30.0).clamp(0.0, 1.0);
-            cr.line_to(x, y - top * level * edge * edge * (3.0 - 2.0 * edge));
+        while x <= wave_end {
+            let edge = ((x - PAD) / start_fade)
+                .min((wave_end - x) / end_fade)
+                .clamp(0.0, 1.0);
+            cr.line_to(x, y - top * faint_level_at(x) * edge);
             x += 4.0;
         }
-        cr.line_to(end, y);
+        cr.line_to(wave_end, y);
         cr.close_path();
         paint(0.35);
         let _ = cr.fill();
-        for (offset, scale, alpha) in [(0.0, 0.9, 0.9)] {
-            cr.move_to(PAD, y);
-            let mut x = PAD;
-            while x <= end {
-                let from = ((x - PAD - offset - half) / gap).ceil().max(0.0) as usize;
-                let to = ((x - PAD - offset + half) / gap).floor().max(0.0) as usize;
-                // Donde dos arcos se cruzan se mezclan sin sumarse.
-                let mut mix = 0.0;
-                for i in from..=to {
-                    let d = (x - PAD - offset - i as f64 * gap) / half;
-                    if d.abs() < 1.0 {
-                        let arc = 0.5 + 0.5 * (d * std::f64::consts::PI).cos();
-                        let bone = m.height[(i + (offset > 0.0) as usize * 3) % BONES] as f64;
-                        mix += (arc * bone).powi(4);
-                    }
-                }
-                let edge = ((x - PAD) / 40.0).min((end - x) / 30.0).clamp(0.0, 1.0);
-                let smooth = edge * edge * (3.0 - 2.0 * edge);
-                cr.line_to(x, y - top * scale * mix.powf(0.25).min(1.0) * smooth);
-                x += 4.0;
-            }
-            cr.line_to(end, y);
-            cr.close_path();
-            paint(alpha);
-            let _ = cr.fill();
+        cr.move_to(PAD, y);
+        let mut x = PAD;
+        while x <= wave_end {
+            let edge = ((x - PAD) / foreground_fade)
+                .min((wave_end - x) / foreground_fade)
+                .clamp(0.0, 1.0);
+            cr.line_to(x, y - foreground_top * foreground_level_at(x) * edge);
+            x += 4.0;
         }
+        cr.line_to(wave_end, y);
+        cr.close_path();
+        paint(1.0);
+        let _ = cr.fill();
     });
     area
 }
