@@ -36,6 +36,7 @@ pub(crate) struct Controller {
     queue: RefCell<Queue<Item>>,
     playing: Cell<bool>,
     saver: session::Saver,
+    position: Cell<Option<(f64, f64)>>,
     /// Pasos del temporizador pendientes de refrescar la barra tras restaurar.
     settling: Cell<u32>,
     /// Lo que suena ahora, por bandas de frecuencia.
@@ -59,6 +60,7 @@ impl Controller {
             queue: Default::default(),
             playing: Cell::new(false),
             saver: session::Saver::new(),
+            position: Cell::new(None),
             settling: Default::default(),
             bands: Default::default(),
             volume: Cell::new(1.0),
@@ -84,15 +86,22 @@ impl Controller {
                 }
             }
             c.animate();
-            let settling = c.settling.get();
-            if c.playing.get() || settling > 0 {
-                c.settling.set(settling.saturating_sub(1));
-                c.refresh_position();
-            }
             // Guarda la posición cada cinco segundos mientras suena.
             c.ticks.set(c.ticks.get().wrapping_add(1));
             if c.playing.get() && c.ticks.get().is_multiple_of(100) {
                 c.save_position();
+            }
+            glib::ControlFlow::Continue
+        });
+        let weak = Rc::downgrade(&this);
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let Some(c) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let settling = c.settling.get();
+            if c.playing.get() || settling > 0 {
+                c.settling.set(settling.saturating_sub(1));
+                c.refresh_position();
             }
             glib::ControlFlow::Continue
         });
@@ -110,6 +119,7 @@ impl Controller {
 
     fn start(&self) {
         self.frames.borrow_mut().clear();
+        self.position.set(None);
         let ok = self
             .queue
             .borrow()
@@ -133,6 +143,7 @@ impl Controller {
     fn advanced(&self) {
         self.queue.borrow_mut().advance();
         self.frames.borrow_mut().clear();
+        self.position.set(None);
         self.queue_next();
         self.refresh();
         self.save_position();
@@ -152,6 +163,7 @@ impl Controller {
         } else {
             self.player.stop();
             self.playing.set(false);
+            self.position.set(None);
             self.refresh();
         }
     }
@@ -267,7 +279,7 @@ impl Controller {
             .is_some_and(|i| self.player.load(&i.file, seconds).is_ok());
         if loaded {
             self.queue_next();
-            self.settling.set(90);
+            self.settling.set(18);
         }
         self.refresh();
         self.announce();
@@ -294,7 +306,7 @@ impl Controller {
 
     fn animate(&self) {
         let playing = self.playing.get();
-        if playing && let Some((now, _)) = self.player.position() {
+        if playing && let Some((now, _)) = self.position.get() {
             let mut frames = self.frames.borrow_mut();
             while frames.front().is_some_and(|f| f.0 <= now) {
                 let bands = frames.pop_front().unwrap_or_default().1;
@@ -308,8 +320,9 @@ impl Controller {
 
     pub fn seek(&self, seconds: f64) {
         self.frames.borrow_mut().clear();
+        self.position.set(None);
         self.player.seek(seconds.max(0.0), self.playing.get());
-        self.settling.set(30);
+        self.settling.set(6);
     }
 
     fn save_position(&self) {
@@ -345,6 +358,7 @@ impl Controller {
 
     fn refresh_position(&self) {
         if let Some((pos, len)) = self.player.position() {
+            self.position.set(Some((pos, len)));
             for d in self.displays.borrow().iter() {
                 d.set_position(pos, len);
             }
