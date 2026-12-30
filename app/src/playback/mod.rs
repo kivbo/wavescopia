@@ -12,6 +12,10 @@ use std::collections::VecDeque;
 use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use wavescopia_core::playback::{Event, Player, Queue, Repeat};
 
+fn monotonic_position(pos: f64, previous: Option<f64>) -> f64 {
+    previous.map_or(pos, |previous| pos.max(previous))
+}
+
 pub(crate) struct Item {
     file: PathBuf,
     art: PathBuf,
@@ -358,10 +362,27 @@ impl Controller {
 
     fn refresh_position(&self) {
         if let Some((pos, len)) = self.player.position() {
+            let pos = if self.playing.get() {
+                monotonic_position(pos, self.position.get().map(|(previous, _)| previous))
+            } else {
+                pos
+            };
             self.position.set(Some((pos, len)));
             for d in self.displays.borrow().iter() {
                 d.set_position(pos, len);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::monotonic_position;
+
+    #[test]
+    fn playback_position_ignores_small_backward_jitter() {
+        assert_eq!(monotonic_position(10.0, Some(10.01)), 10.01);
+        assert_eq!(monotonic_position(10.2, Some(10.01)), 10.2);
+        assert_eq!(monotonic_position(10.0, None), 10.0);
     }
 }
