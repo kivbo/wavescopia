@@ -13,7 +13,14 @@ use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use wavescopia_core::playback::{Event, Player, Queue, Repeat};
 
 fn monotonic_position(pos: f64, previous: Option<f64>) -> f64 {
-    previous.map_or(pos, |previous| pos.max(previous))
+    // Solo se ignora el temblor; un retroceso mayor es real.
+    previous.map_or(pos, |previous| {
+        if previous - pos < 0.5 {
+            pos.max(previous)
+        } else {
+            pos
+        }
+    })
 }
 
 pub(crate) struct Item {
@@ -362,10 +369,13 @@ impl Controller {
 
     fn refresh_position(&self) {
         if let Some((pos, len)) = self.player.position() {
-            let pos = if self.playing.get() {
-                monotonic_position(pos, self.position.get().map(|(previous, _)| previous))
-            } else {
-                pos
+            let previous = self.position.get();
+            // También al pausar, que es cuando la lectura suele quedar un poco atrás.
+            let pos = monotonic_position(pos, previous.map(|p| p.0));
+            // La duración estimada de algunos archivos oscila y mueve el punto.
+            let len = match previous {
+                Some((_, known)) if (len - known).abs() < 1.0 => known,
+                _ => len,
             };
             self.position.set(Some((pos, len)));
             for d in self.displays.borrow().iter() {

@@ -18,6 +18,8 @@ pub struct Player(gst::Element, std::cell::Cell<Option<f64>>, Arc<Gapless>);
 
 #[derive(Default)]
 struct Gapless {
+    /// Duración de la canción que se está oyendo.
+    length: Mutex<Option<gst::ClockTime>>,
     next: Mutex<Option<String>>,
     switching: AtomicBool,
 }
@@ -83,7 +85,13 @@ impl Player {
 
     pub fn position(&self) -> Option<(f64, f64)> {
         let pos = self.0.query_position::<gst::ClockTime>()?;
-        let len = self.0.query_duration::<gst::ClockTime>()?;
+        // Al preparar la siguiente, GStreamer ya informa su duración aunque todavía
+        // suene la actual: mientras dura el cambio se conserva la anterior.
+        let mut known = self.2.length.lock().ok()?;
+        if !self.2.switching.load(Ordering::SeqCst) {
+            *known = self.0.query_duration::<gst::ClockTime>();
+        }
+        let len = (*known)?;
         Some((
             pos.mseconds() as f64 / 1000.0,
             len.mseconds() as f64 / 1000.0,
