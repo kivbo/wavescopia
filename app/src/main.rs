@@ -32,11 +32,6 @@ fn main() -> glib::ExitCode {
              list.boxed-list.results > row { background-color: transparent; }
              .badge { font-size: 0.75em; padding: 1px 6px; border-radius: 5px;
                background-color: alpha(currentColor, 0.12); }
-             scale.wave trough, scale.wave trough highlight
-               { background: transparent; box-shadow: none; outline: none; }
-             scale.wave slider { background-color: @accent_bg_color; opacity: 0; }
-             scale.wave:hover slider, scale.wave:active slider,
-             scale.wave:focus-within slider { opacity: 1; }
              .miniplayer button.circular { min-width: 44px; min-height: 44px; }
              .miniplayer button.suggested-action { min-width: 60px; min-height: 60px; }
              gridview label.heading { font-weight: 900; font-size: 1.05em; }

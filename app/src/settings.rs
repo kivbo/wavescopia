@@ -195,15 +195,6 @@ impl Style {
                 _ => css += "window.app.plain { background-color: @window_bg_color; }",
             }
         }
-        // El tirador: siempre en la clásica; en la de onda, al pasar el ratón; en las demás, nunca.
-        match self.bar {
-            0 => {}
-            2 => css += "scale.wave slider { opacity: 1; }",
-            _ => {
-                css += "scale.wave slider, scale.wave:hover slider, scale.wave:active slider,
-                         scale.wave:focus-within slider { opacity: 0; }"
-            }
-        }
         css
     }
 
